@@ -1,0 +1,90 @@
+# --- 전역 변수 및 웨이포인트 정의 ---
+global var_1 = 0
+
+start_pose1_p = p[-0.01509, -0.26954, 0.26382, 0.02282, -3.11524, 0.07580]
+pick_top_p = p[-0.01509, -0.26954, 0.25621, 0.02282, -3.11524, 0.07580]
+separate_p = p[-0.71817, -0.12688, 0.43187, 0.82816, -1.40312, -0.77810]
+waypoint_3_p = p[-0.29385, -0.08872, 0.09171, -1.69225, 2.62870, 0.15671]
+waypoint_4_p = p[-0.29385, -0.08872, 0.04670, -1.69225, 2.62870, 0.15671]
+start_pose1_q = [0.99896, -1.57512, 0.68708, -0.73862, -1.56547, 24.55010]
+pick_top_q = [0.99872, -1.61074, 0.77610, -0.79202, -1.56551, 24.54998]
+separate_q = [-0.02609, -0.55723, 0.26134, -2.84310, -1.51382, 22.52604]
+waypoint_3_q = [-0.04791, -1.68910, 1.70735, -1.63902, -1.66099, 22.37176]
+
+
+# --- 백그라운드 스레드 정의 ---
+thread analog_output_controller():
+  while (True):
+    if (var_1 == 1):
+      if (get_standard_digital_in(2) == False):
+        set_standard_analog_out(1, 0.6)
+      else:
+        set_standard_analog_out(1, 0.0)
+      end
+    else:
+      set_standard_analog_out(1, 0.0)
+    end
+    sleep(0.01)
+  end
+end
+
+
+# --- 메인 프로그램 정의 ---
+def main_program():
+
+  # 1. 초기 설정
+  on_return = rg_grip(75.0, 40.0, tool_index = 0, blocking = True, depth_comp = False, popupmsg = True)
+  rg_payload_set(mass = 0.0, tool_index = 0, use_guard = True)
+  modbus_set_output_register("sand", 0)
+
+  # 2. 백그라운드 스레드 시작
+  run analog_output_controller()
+
+  # 3. 메인 로봇 동작 루프
+  while (True):
+    # --- 시퀀스 1: Pick 동작 ---
+    global var_1 = 1
+    movej(get_inverse_kin(start_pose1_p, qnear=start_pose1_q), a=1.396, v=1.047)
+    
+    while (get_standard_digital_in(2) == False):
+      sync()
+    end
+    sleep(2.0)
+    
+    movel(pick_top_p, a=1.2, v=0.25)
+    rg_grip(29.0, 20.0, tool_index = 0, blocking = True, depth_comp = False, popupmsg = True)
+    rg_payload_set(mass = 0.0, tool_index = 0, use_guard = True)
+    
+    global var_1 = 0
+    movel(start_pose1_p, a=1.2, v=0.25)
+    movej(get_inverse_kin(separate_p, qnear=separate_q), a=1.396, v=1.047)
+    
+    # --- 시퀀스 2 & 3 ---
+    modbus_set_output_register("sand", 1)
+    while (not(modbus_get_signal_status("receive") == 1)):
+      sync()
+    end
+    
+    start_pose = get_actual_tcp_pose()
+    rotation = p[0, 0, 0, 0, 0, -3.14]
+    target_pose = pose_trans(start_pose, rotation)
+    movel(target_pose, a=1.2, v=0.5)
+    
+    start_pose = get_actual_tcp_pose()
+    start_pose[0] = start_pose[0] + 0.1
+    movel(start_pose, a=0.5, v=0.1)
+    
+    modbus_set_output_register("sand", 0)
+    
+    movej(get_inverse_kin(waypoint_3_p, qnear=waypoint_3_q), a=1.396, v=1.047)
+    movel(waypoint_4_p, a=1.2, v=0.25)
+    
+    on_return = rg_grip(45.0, 40.0, tool_index = 0, blocking = True, depth_comp = False, popupmsg = True)
+    rg_payload_set(mass = 0.0, tool_index = 0, use_guard = True)
+    
+    movel(waypoint_3_p, a=1.2, v=0.25)
+  end
+end
+
+# --- 프로그램 실행 ---
+main_program()

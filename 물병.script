@@ -1,0 +1,103 @@
+# 프로그램 메인 함수 정의
+def main_program():
+  
+  # --- 변수 정의 (사용자가 제공한 수정된 좌표값) ---
+  
+  # Pose 변수: p[X, Y, Z, Rx, Ry, Rz] (단위: 미터, 라디안)
+  waypoint_1_p = p[0.56939, -0.13935, 0.42780, 2.14907, -0.07316, 2.21986]
+  waypoint_2_p = p[0.17041, -0.28778, 0.11770, 2.20028, -2.22927, 0.06874]
+  waypoint_3_p = p[0.09335, -0.30616, 0.07355, -2.17835, 2.26371, 0.0]
+  waypoint_5_p = p[0.09335, -0.30616, 0.11197, -2.17835, 2.26371, 0.0]
+  
+  Separate_p = p[0.68660, -0.14223, 0.43592, 2.23574, -0.01534, 2.18313]
+  back_p = p[0.59416, -0.14223, 0.43592, 2.23574, -0.01534, 2.18313]
+  place_top_p = p[0.01759, -0.29478, 0.27253, 2.99606, -0.07862, 0.67620]
+  place_top2_p = p[-0.03620, -0.30616, 0.11197, 3.14061, -0.07858, 0.0]
+  place_bot_p = p[-0.03620, -0.30616, 0.06521, 3.14061, -0.07858, 0.0]
+  place_top3_p = p[0.01044, -0.30616, 0.11197, 3.14061, -0.07858, 0.0]
+  down_p = p[0.01045, -0.30616, 0.06500, 3.14059, -0.07853, 0.00007]
+  pick_up_p = p[0.09335, -0.30616, 0.19679, -2.17835, 2.26371, 0.0]
+
+  # 원형 이동을 위한 경유점(ViaPoint)과 끝점(EndPoint)
+  ViaPoint_1_p = p[0.27506, -0.21642, 0.19983, -2.15656, 2.22238, 0.02170]
+  EndPoint_1_p = p[0.32700, 0.01522, 0.19983, -2.15656, 2.22238, 0.02170]
+
+  # Joint 각도 변수: q[Base, Shoulder, Elbow, Wrist1, Wrist2, Wrist3] (단위: 라디안)
+  waypoint_1_q = [0.05325, -1.81041, -1.59051, 0.29323, 1.44678, -1.57566]
+  waypoint_2_q = [-0.61908, -1.56118, -1.48246, -1.62574, 1.55511, -0.60497]
+
+
+  # --- 프로그램 시작 ---
+  
+  # 메인 프로그램 무한 루프
+  while (True):
+    # 1. 루프 시작 시 초기화
+    modbus_set_output_register("output1", 0)
+    # OnRobot RG 그리퍼 열기
+    rg_grip(100.6, 40.0, tool_index = 0, blocking = True, depth_comp = False, popupmsg = True)
+    rg_payload_set(mass = 0.0, tool_index = 0, use_guard = True)
+    
+    # 2. 대기 위치로 이동
+    movej(get_inverse_kin(waypoint_2_p, qnear=waypoint_2_q), a=1.396, v=1.047)
+    
+    # 3. 'input_1' 신호가 1(HIGH)이 될 때까지 대기
+    while (not(modbus_get_signal_status("input_1") == 1)):
+      sync()
+    end
+    
+    # 4. Pick 동작 시퀀스
+    movej(get_inverse_kin(waypoint_1_p, qnear=waypoint_1_q), a=1.396, v=1.047)
+    movel(Separate_p, a=1.2, v=0.25)
+    
+    # 물체 잡기
+    rg_grip(58.0, 21.0, tool_index = 0, blocking = True, depth_comp = False, popupmsg = True)
+    rg_payload_set(mass = 0.0, tool_index = 0, use_guard = True)
+    
+    modbus_set_output_register("output1", 1)
+    
+    # 5. 'input_1' 신호가 0(LOW)이 될 때까지 대기
+    while (not(modbus_get_signal_status("input_1") == 0)):
+      sync()
+    end
+    
+    # 6. Place 동작 시퀀스
+    movel(back_p, a=1.2, v=0.25)
+    movel(place_top_p, a=1.2, v=0.25)
+    
+    rg_grip(80.0, 40.0, tool_index = 0, blocking = True, depth_comp = False, popupmsg = True)
+    rg_payload_set(mass = 0.0, tool_index = 0, use_guard = True)
+    
+    movel(place_top2_p, a=1.2, v=0.25)
+    movel(place_bot_p, a=1.2, v=0.25)
+    movel(place_top2_p, a=1.2, v=0.25)
+    movel(place_top3_p, a=1.2, v=0.25)
+    movel(down_p, a=1.2, v=0.25)
+    movel(place_top3_p, a=1.2, v=0.25)
+    movel(waypoint_5_p, a=1.2, v=0.25)
+    
+    rg_grip(40.0, 40.0, tool_index = 0, blocking = True, depth_comp = False, popupmsg = True)
+    rg_payload_set(mass = 0.0, tool_index = 0, use_guard = True)
+    
+    movel(waypoint_3_p, a=1.2, v=0.25)
+    
+    rg_grip(27.5, 40.0, tool_index = 0, blocking = True, depth_comp = False, popupmsg = True)
+    rg_payload_set(mass = 0.0, tool_index = 0, use_guard = True)
+    
+    # 7. 새로운 동작: MoveP 및 원형 이동(MoveC)
+    # 일정한 TCP 속도를 유지하며 직선 이동 (블렌딩 반경 25mm)
+    movep(pick_up_p, a=1.2, v=0.25, r=0.025)
+    
+    # 현재 위치에서 ViaPoint_1을 거쳐 EndPoint_1까지 원형으로 이동
+    movec(ViaPoint_1_p, EndPoint_1_p, a=1.2, v=0.25, r=0.025)
+    
+    # 8. 작업 완료 후 그리퍼 열기 및 신호 초기화
+    rg_grip(40.0, 40.0, tool_index = 0, blocking = True, depth_comp = False, popupmsg = True)
+    rg_payload_set(mass = 0.0, tool_index = 0, use_guard = True)
+    
+    modbus_set_output_register("output1", 0)
+    
+  end
+end
+
+# 프로그램 메인 함수 호출
+main_program()
